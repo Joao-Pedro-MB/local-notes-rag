@@ -5,7 +5,7 @@ import pytest
 from fakes import FakeEmbedder, WordTokenizer
 from rag.documents.chunker import FixedWindows, HeadingAwareChunking
 from rag.documents.corpus import Document, Heading
-from rag.indexing.index import DocumentDiff, Index, IndexStats
+from rag.indexing.index import DocumentDiff, EmbeddingModelMismatch, Index, IndexStats
 
 
 def make_doc(path, text, title=None, content_hash=None, headings=None, vision_description=None):
@@ -134,6 +134,86 @@ def test_index_build_or_update_dispatches_correctly():
     assert index2 is index1
     assert stats2.documents_changed == 1
     assert stats2.documents_added == 0
+
+
+def test_index_saves_vectors_as_a_faiss_file_and_loads_them_back(tmp_path):
+    index_dir = tmp_path / "faiss_idx"
+    docs = [make_doc("doc_a.md", "Cats purr when content."), make_doc("doc_b.md", "Dogs bark loudly.")]
+    index, _ = Index.build(docs, FakeEmbedder(), WordTokenizer())
+
+    index.save(index_dir)
+    loaded = Index.load(index_dir)
+
+    assert (index_dir / "vectors.faiss").is_file()
+    assert not (index_dir / "vectors.npy").exists()
+    for name in ("chunks.jsonl", "documents.json", "hashes.json", "metadata.json"):
+        assert (index_dir / name).is_file()
+    assert loaded.vectors.dtype == np.float32
+    assert loaded.vectors.shape == (2, FakeEmbedder.dimension)
+    np.testing.assert_array_equal(loaded.vectors, index.vectors)
+    assert loaded.chunks == index.chunks
+    assert loaded.embedding_model == "fake-embedder"
+
+
+def test_an_index_without_chunks_saves_loads_and_searches_to_nothing(tmp_path):
+    index_dir = tmp_path / "empty_idx"
+    embedder = FakeEmbedder()
+    no_vectors = np.empty((0, FakeEmbedder.dimension), dtype=np.float32)
+    index = Index(chunks=[], vectors=no_vectors, embedding_model=embedder.model_id)
+
+    index.save(index_dir)
+    loaded = Index.load(index_dir)
+
+    query_vector = embedder.embed_query("cats")
+    assert loaded.vectors.dtype == np.float32
+    assert loaded.vectors.shape == (0, FakeEmbedder.dimension)
+    assert loaded.similarity_ranking(query_vector, embedder.model_id) == []
+    assert loaded.search("cats", query_vector, embedder.model_id, mode="hybrid") == []
+
+
+def test_similarity_ranking_keeps_index_order_for_equal_scores(tmp_path):
+    index_dir = tmp_path / "ties_idx"
+    docs = [make_doc(path, "Cats purr.", title="Same") for path in ("a.md", "b.md")]
+    embedder = FakeEmbedder()
+    index, _ = Index.build(docs, embedder, WordTokenizer())
+    query_vector = embedder.embed_query("cats purr")
+    index.save(index_dir)
+
+    for ranked in (index, Index.load(index_dir)):
+        ranking = ranked.similarity_ranking(query_vector, embedder.model_id)
+
+        # Both Chunks embed the words same, cats and purr: cosine = 2 / sqrt(3 * 2).
+        assert [position for position, _score in ranking] == [0, 1]
+        assert ranking[0][1] == ranking[1][1] == pytest.approx(2 / 6**0.5)
+
+
+def test_similarity_ranking_follows_the_chunks_of_the_latest_update():
+    cats = make_doc("cats.md", "Cats purr.")
+    dogs = make_doc("dogs.md", "Dogs bark.")
+    embedder = FakeEmbedder()
+    tokenizer = WordTokenizer()
+    index, _ = Index.build([cats], embedder, tokenizer)
+    query_vector = embedder.embed_query("dogs bark")
+    assert [position for position, _score in index.similarity_ranking(query_vector, embedder.model_id)] == [0]
+
+    index.update([cats, dogs], embedder, tokenizer)
+
+    ranking = index.similarity_ranking(query_vector, embedder.model_id)
+    assert [position for position, _score in ranking] == [1, 0]
+
+
+def test_similarity_ranking_refuses_a_query_vector_from_another_embedding_model():
+    embedder = FakeEmbedder()
+    index, _ = Index.build([make_doc("cats.md", "Cats purr.")], embedder, WordTokenizer())
+    query_vector = embedder.embed_query("cats")
+
+    with pytest.raises(EmbeddingModelMismatch) as refusal:
+        index.similarity_ranking(query_vector, "other-model")
+    message = str(refusal.value)
+    assert "fake-embedder" in message and "other-model" in message and "rag index" in message
+
+    with pytest.raises(EmbeddingModelMismatch):
+        index.search("cats", query_vector, "other-model", mode="hybrid")
 
 
 def test_index_try_load_verifies_compatibility(tmp_path):
@@ -301,6 +381,36 @@ def test_index_search_returns_fused_context_chunks_for_hybrid_mode():
         ("recurrent-network.md", 2, 3, 3, pytest.approx(1 / 62 + 1 / 63)),
         ("cats.md", 4, None, 4, pytest.approx(1 / 64)),
     ]
+
+
+def test_bm25_counts_a_repeated_query_word_once():
+    from rag.indexing.bm25 import BM25
+
+    bm25 = BM25(["mamba one", "cats two"])
+
+    once = bm25.rank("mamba")
+    assert bm25.rank("mamba mamba") == once
+    # idf = ln(1 + 1.5 / 1.5) = ln 2, and a word once in a Chunk of average length scores idf / 2.2.
+    assert once == [(0, pytest.approx(0.3151, abs=1e-4))]
+
+
+def test_bm25_returns_no_matches_for_an_unknown_word_or_a_query_without_words():
+    from rag.indexing.bm25 import BM25
+
+    assert BM25(["cats purr"]).rank("dogs") == []
+    assert BM25(["cats purr"]).rank("?!") == []
+
+    # A Chunk without a word never matches, even when no Chunk has one.
+    [(position, score)] = BM25(["cats purr", "!!!"]).rank("cats")
+    assert position == 0
+    assert score > 0
+    assert BM25(["!!!"]).rank("cats") == []
+
+
+def test_bm25_keeps_the_jargon_tokenization_of_joined_words():
+    from rag.indexing.bm25 import tokenize
+
+    assert tokenize("pass@k") == ["pass@k", "pass", "k"]
 
 
 def test_index_caches_bm25_instance_across_searches():

@@ -1,8 +1,8 @@
 """Hybrid retrieval: BM25 keyword search merged with the embedding ranking by reciprocal rank fusion.
 
-BM25 is checked by hand with k1 = 1.2 and b = 0.75. When every Chunk has the same length and a
-Query word occurs once, a word's score is exactly its IDF, ln(1 + (N - n + 0.5) / (n + 0.5)),
-for N Chunks of which n hold the word.
+BM25 is checked by hand against Lucene's formula with k1 = 1.2 and b = 0.75. When every Chunk has
+the same length and a Query word occurs once, a word's score is its IDF,
+ln(1 + (N - n + 0.5) / (n + 0.5)) for N Chunks of which n hold the word, divided by 1 + k1 = 2.2.
 """
 
 import pytest
@@ -32,9 +32,10 @@ def test_bm25_weighs_each_query_word_by_how_rare_it_is_across_the_chunks(notes, 
 
     # N = 3. "attention" is in 2 Chunks: ln(1 + 1.5 / 2.5) = ln 1.6   = 0.4700
     #        "mamba" is in 1 Chunk:      ln(1 + 2.5 / 1.5) = ln 8/3  = 0.9808
+    # Every Chunk has the average length and each word occurs once, so a word scores idf / 2.2.
     assert bm25_by_document(answer) == {
-        "mamba.md": (1, approx(0.9808 + 0.4700, abs=1e-4)),
-        "attention.md": (2, approx(0.4700, abs=1e-4)),
+        "mamba.md": (1, approx(0.6595, abs=1e-4)),
+        "attention.md": (2, approx(0.2136, abs=1e-4)),
         "cats.md": (None, None),  # holds no Query word, so keyword search did not find it
     }
 
@@ -49,12 +50,12 @@ def test_bm25_rewards_repeating_a_query_word_with_diminishing_returns(notes, ind
 
     answer = ask_hybrid(notes_dir, index_dir, "mamba")
 
-    # idf("mamba") = ln(1 + 1.5 / 3.5) = 0.3567, times f * 2.2 / (f + 1.2) for f occurrences:
-    # f = 1 -> 1, f = 2 -> 1.375, f = 4 -> 1.692, creeping towards k1 + 1 = 2.2.
+    # idf("mamba") = ln(1 + 1.5 / 3.5) = 0.3567, times f / (f + 1.2) for f occurrences:
+    # f = 1 -> 0.455, f = 2 -> 0.625, f = 4 -> 0.769, creeping towards 1.
     assert bm25_by_document(answer) == {
-        "four-times.md": (1, approx(0.3567 * 8.8 / 5.2, abs=1e-4)),
-        "twice.md": (2, approx(0.3567 * 4.4 / 3.2, abs=1e-4)),
-        "once.md": (3, approx(0.3567, abs=1e-4)),
+        "four-times.md": (1, approx(0.2744, abs=1e-4)),
+        "twice.md": (2, approx(0.2229, abs=1e-4)),
+        "once.md": (3, approx(0.1621, abs=1e-4)),
         "cats.md": (None, None),
     }
 
@@ -70,11 +71,11 @@ def test_bm25_favours_the_shorter_of_two_chunks_that_match_equally(notes, index_
     # "mamba" is in both Chunks: idf = ln(1 + 0.5 / 2.5) = 0.1823, still positive. The average
     # length is 4 tokens, so with b = 0.75 the short Chunk's 2 tokens count as 0.625 of the usual
     # length and the long Chunk's 6 tokens as 1.375:
-    #   short: 0.1823 * 2.2 / (1 + 1.2 * 0.625) = 0.2292
-    #   long:  0.1823 * 2.2 / (1 + 1.2 * 1.375) = 0.1514
+    #   short: 0.1823 / (1 + 1.2 * 0.625) = 0.1042
+    #   long:  0.1823 / (1 + 1.2 * 1.375) = 0.0688
     assert bm25_by_document(answer) == {
-        "short.md": (1, approx(0.2292, abs=1e-4)),
-        "long.md": (2, approx(0.1514, abs=1e-4)),
+        "short.md": (1, approx(0.1042, abs=1e-4)),
+        "long.md": (2, approx(0.0688, abs=1e-4)),
     }
 
 

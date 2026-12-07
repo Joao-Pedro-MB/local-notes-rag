@@ -201,3 +201,22 @@ def test_cli_ask_rejects_embedding_model_flag(notes, tmp_path):
         main(["ask", "Why do cats purr?", "--index-dir", str(index_dir), "--embedding-model", "bge-small"])
 
 
+def test_ask_refuses_an_index_saved_in_the_old_format(notes, index_dir, monkeypatch):
+    from rag.cli import main
+
+    build(notes({"cats.md": "Cats purr."}), index_dir)
+    (index_dir / "vectors.faiss").unlink()
+    (index_dir / "vectors.npy").write_bytes(b"vectors saved by the previous version")
+
+    with pytest.raises(ValueError, match="rebuild it with `rag index`") as refusal:
+        ask("Why do cats purr?", index_dir, FakeEmbedder(), FakeGenerator())
+    assert str(index_dir) in str(refusal.value)
+
+    monkeypatch.setattr("rag.cli.resolve_embedder", lambda mid: FakeEmbedder(model_id=mid))
+    monkeypatch.setattr("rag.adapters.generator.GemmaGenerator", lambda: FakeGenerator())
+
+    with pytest.raises(SystemExit) as exit_:
+        main(["ask", "Why do cats purr?", "--index-dir", str(index_dir)])
+    assert exit_.value.code == f"rag: {refusal.value}"
+
+

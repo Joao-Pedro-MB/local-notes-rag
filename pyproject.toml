@@ -5,6 +5,8 @@ description = "A fully local test project RAG system that answers Questions from
 authors = [{ name = "Joao-Pedro-MB", email = "joaopedrobonucci@gmail.com" }]
 requires-python = "==3.13.*"
 dependencies = [
+    "bm25s>=0.3.17",
+    "faiss-cpu>=1.16.1",
     "huggingface-hub",
     "llama-cpp-python==0.3.36",
     "numpy",

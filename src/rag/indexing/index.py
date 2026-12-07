@@ -1,8 +1,8 @@
-"""Index: every Chunk and its vector, searched by brute-force cosine similarity (ADR 0002)
-or by BM25 keyword search over the Chunks' text.
+"""Index: every Chunk and its vector, searched by exact (brute-force) cosine similarity with
+FAISS (ADR 0002) or by BM25 keyword search over the Chunks' text.
 
 Saved as four files in the index directory:
-    vectors.npy     one row per Chunk (float32, unit length)
+    vectors.faiss   a FAISS inner-product index, one row per Chunk (float32, unit length)
     chunks.jsonl    one Chunk per line, in the same order as the rows
     documents.json  each admitted Document's title, Layer and frontmatter metadata, by path
     metadata.json   the id of the embedding model that made the vectors
@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+import faiss
 import numpy as np
 
 from rag.indexing.bm25 import BM25
@@ -134,6 +135,15 @@ class Index:
     notes_location: str = ""
     build_time: str = ""
     _bm25: BM25 | None = field(default=None, init=False, repr=False, compare=False)
+    _faiss: faiss.IndexFlatIP | None = field(default=None, init=False, repr=False, compare=False)
+
+    @property
+    def faiss_index(self) -> faiss.IndexFlatIP:
+        """The Chunk vectors in a FAISS exact inner-product index, in Index order."""
+        if self._faiss is None:
+            self._faiss = faiss.IndexFlatIP(self.vectors.shape[1])
+            self._faiss.add(np.ascontiguousarray(self.vectors, dtype=np.float32))
+        return self._faiss
 
     @property
     def bm25(self) -> BM25:
@@ -212,11 +222,15 @@ class Index:
                 f"The Index was built with {self.embedding_model} but the Query was embedded "
                 f"with {embedding_model}. Rebuild the Index with `rag index` using {embedding_model}."
             )
-        # Every vector is unit length, so the dot product *is* the cosine similarity.
-        scores = self.vectors @ query_vector
-        # A stable sort keeps ties in Index order, so the same Query always ranks the same way.
-        order = np.argsort(-scores, kind="stable")
-        return [(int(position), float(scores[position])) for position in order]
+        if not self.chunks:
+            return []  # FAISS refuses to search for zero neighbours.
+        # Every vector is unit length, so the inner product *is* the cosine similarity.
+        query_row = np.ascontiguousarray(query_vector, dtype=np.float32).reshape(1, -1)
+        scores, positions = self.faiss_index.search(query_row, self.faiss_index.ntotal)
+        ranking = [(int(position), float(score)) for position, score in zip(positions[0], scores[0])]
+        # FAISS promises no order among equal scores. Breaking ties by position keeps them in
+        # Index order, so the same Query always ranks the same way.
+        return sorted(ranking, key=lambda item: (-item[1], item[0]))
 
     def keyword_ranking(self, query):
         """Position and BM25 score of every Chunk containing a Query word, best first.
@@ -359,6 +373,7 @@ class Index:
 
         self.chunks = final_chunks
         self._bm25 = None
+        self._faiss = None
         if final_vectors_list:
             self.vectors = np.stack(final_vectors_list).astype(np.float32)
         else:
@@ -421,7 +436,7 @@ class Index:
     def save(self, directory):
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
-        np.save(directory / "vectors.npy", self.vectors.astype(np.float32))
+        faiss.write_index(self.faiss_index, str(directory / "vectors.faiss"))
         with open(directory / "chunks.jsonl", "w") as f:
             for chunk in self.chunks:
                 f.write(json.dumps(asdict(chunk)) + "\n")
@@ -449,7 +464,11 @@ class Index:
         metadata = json.loads((directory / "metadata.json").read_text())
         with open(directory / "chunks.jsonl") as f:
             chunks = [Chunk(**json.loads(line)) for line in f]
-        vectors = np.load(directory / "vectors.npy")
+        vectors_file = directory / "vectors.faiss"
+        if not vectors_file.is_file():
+            raise ValueError(f"The Index at {directory} was saved in an older format; rebuild it with `rag index`.")
+        saved = faiss.read_index(str(vectors_file))
+        vectors = saved.reconstruct_n(0, saved.ntotal)
         documents = json.loads((directory / "documents.json").read_text())
         hashes_file = directory / "hashes.json"
         content_hashes = json.loads(hashes_file.read_text()) if hashes_file.is_file() else {}

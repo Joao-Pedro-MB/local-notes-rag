@@ -1,4 +1,4 @@
-"""A hand-built, fully local RAG system over the Notes."""
+"""A fully local RAG system over the Notes."""
 
 from rag.adapters import (
     BgeSmallEmbedder,

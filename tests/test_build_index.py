@@ -1306,3 +1306,15 @@ def test_incremental_reindex_reembeds_image_when_referencing_doc_caption_changes
     assert idx2.content_hashes["raw/assets/fig.png"] != initial_img_hash
 
 
+def test_build_index_rebuilds_an_index_saved_in_the_old_format(notes, index_dir):
+    notes_dir = notes({"cats.md": "Cats purr.", "dogs.md": "Dogs bark."})
+    build(notes_dir, index_dir)
+    (index_dir / "vectors.faiss").unlink()
+    (index_dir / "vectors.npy").write_bytes(b"vectors saved by the previous version")
+
+    _index, report = build_index(notes_dir, index_dir, FakeEmbedder(), WordTokenizer())
+
+    assert report.documents_added == 2
+    assert (index_dir / "vectors.faiss").is_file()
+
+
