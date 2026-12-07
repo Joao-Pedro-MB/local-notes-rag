@@ -1,6 +1,6 @@
-# Agentic RAG
+# local-notes-rag
 
-A local question-answering system that answers from the user's Notes by retrieving relevant passages and handing them to a language model. Built to learn how retrieval-augmented generation works.
+A local question-answering system that answers from the user's Notes by retrieving relevant passages and handing them to a language model.
 
 ## Language
 

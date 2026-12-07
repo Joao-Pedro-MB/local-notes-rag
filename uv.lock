@@ -7,42 +7,6 @@ resolution-markers = [
 ]
 
 [[package]]
-name = "agentic-rag"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "bm25s" },
-    { name = "faiss-cpu" },
-    { name = "huggingface-hub" },
-    { name = "llama-cpp-python" },
-    { name = "numpy" },
-    { name = "pyyaml" },
-    { name = "torch", version = "2.14.1", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
-    { name = "torch", version = "2.14.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
-    { name = "transformers" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "bm25s", specifier = ">=0.3.17" },
-    { name = "faiss-cpu", specifier = ">=1.16.1" },
-    { name = "huggingface-hub" },
-    { name = "llama-cpp-python", specifier = "==0.3.36" },
-    { name = "numpy" },
-    { name = "pyyaml", specifier = ">=6.0.3" },
-    { name = "torch", index = "https://download.pytorch.org/whl/cpu" },
-    { name = "transformers" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest" }]
-
-[[package]]
 name = "annotated-doc"
 version = "0.0.5"
 source = { registry = "https://pypi.org/simple" }
@@ -264,6 +228,42 @@ dependencies = [
     { name = "typing-extensions" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/ec/e9/e7de2b0463ea3ffbf0ede6cb21b58c1258a8f6521aae45ca773a59fe7cf3/llama_cpp_python-0.3.36.tar.gz", hash = "sha256:832db0699007f1be95a7e41ef12e88926b02ba836461e36a36372db2760c1a2e", size = 76589250, upload-time = "2026-10-01T05:48:01.345Z" }
+
+[[package]]
+name = "local-notes-rag"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "bm25s" },
+    { name = "faiss-cpu" },
+    { name = "huggingface-hub" },
+    { name = "llama-cpp-python" },
+    { name = "numpy" },
+    { name = "pyyaml" },
+    { name = "torch", version = "2.14.1", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
+    { name = "torch", version = "2.14.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
+    { name = "transformers" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "bm25s", specifier = ">=0.3.17" },
+    { name = "faiss-cpu", specifier = ">=1.16.1" },
+    { name = "huggingface-hub" },
+    { name = "llama-cpp-python", specifier = "==0.3.36" },
+    { name = "numpy" },
+    { name = "pyyaml", specifier = ">=6.0.3" },
+    { name = "torch", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "transformers" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest" }]
 
 [[package]]
 name = "markdown-it-py"

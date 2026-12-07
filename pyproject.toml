@@ -1,7 +1,7 @@
 [project]
-name = "agentic-rag"
+name = "local-notes-rag"
 version = "0.1.0"
-description = "A fully local test project RAG system that answers Questions from my Notes Folder."
+description = "A fully local RAG command line over a folder of Markdown notes: hybrid BM25 and vector retrieval, answered by a local model."
 authors = [{ name = "Joao-Pedro-MB", email = "joaopedrobonucci@gmail.com" }]
 requires-python = "==3.13.*"
 dependencies = [
@@ -28,8 +28,8 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-name = "rag"
 
-# PyTorch comes from the CPU-only index (ADR 0001): the default PyPI build pulls
-# several gigabytes of CUDA libraries this machine cannot use.
+# PyTorch comes from the CPU-only index: the default PyPI build pulls several
+# gigabytes of CUDA libraries that a CPU-only run cannot use.
 [[tool.uv.index]]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"

@@ -1,5 +1,5 @@
 """Index: every Chunk and its vector, searched by exact (brute-force) cosine similarity with
-FAISS (ADR 0002) or by BM25 keyword search over the Chunks' text.
+FAISS or by BM25 keyword search over the Chunks' text.
 
 Saved as four files in the index directory:
     vectors.faiss   a FAISS inner-product index, one row per Chunk (float32, unit length)
