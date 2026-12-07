@@ -136,6 +136,35 @@ def test_index_build_or_update_dispatches_correctly():
     assert stats2.documents_added == 0
 
 
+def test_index_build_with_no_chunks_gives_empty_vectors_of_the_embedders_dimension():
+    embedder = FakeEmbedder()
+
+    for documents in ([], [make_doc("blank.md", "")]):
+        index, stats = Index.build(documents, embedder, WordTokenizer())
+
+        assert index.chunks == []
+        assert index.vectors.dtype == np.float32
+        assert index.vectors.shape == (0, FakeEmbedder.dimension)
+        assert stats.chunks_reembedded == 0
+
+
+def test_index_update_that_leaves_no_chunks_keeps_the_dimension_of_the_vectors(tmp_path):
+    embedder = FakeEmbedder()
+    tokenizer = WordTokenizer()
+    index, _ = Index.build([make_doc("doc_a.md", "Alpha note content.")], embedder, tokenizer)
+
+    stats = index.update([], embedder, tokenizer)
+
+    assert stats.documents_removed == 1
+    assert index.chunks == []
+    assert index.vectors.dtype == np.float32
+    assert index.vectors.shape == (0, FakeEmbedder.dimension)
+    assert index.search("alpha", embedder.embed_query("alpha"), embedder.model_id, mode="hybrid") == []
+
+    index.save(tmp_path / "emptied_idx")
+    assert Index.load(tmp_path / "emptied_idx").vectors.shape == (0, FakeEmbedder.dimension)
+
+
 def test_index_saves_vectors_as_a_faiss_file_and_loads_them_back(tmp_path):
     index_dir = tmp_path / "faiss_idx"
     docs = [make_doc("doc_a.md", "Cats purr when content."), make_doc("doc_b.md", "Dogs bark loudly.")]

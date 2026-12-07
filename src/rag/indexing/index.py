@@ -377,6 +377,8 @@ class Index:
         if final_vectors_list:
             self.vectors = np.stack(final_vectors_list).astype(np.float32)
         else:
+            # No Chunk is left: keep the width of the vectors the Index had, or else the Embedder's.
+            dim = self.vectors.shape[1] if len(self.vectors) else getattr(embedder, "dimension", 384)
             self.vectors = np.empty((0, dim), dtype=np.float32)
 
         self.documents = {d.path: {"title": d.title, "layer": d.layer, "metadata": d.metadata} for d in documents}
